@@ -1,3 +1,4 @@
+import path from 'node:path';
 import express from 'express';
 import swaggerUi from 'swagger-ui-express';
 import { swaggerSpec } from './config/swagger.js';
@@ -9,6 +10,7 @@ import menuRoutes from './modules/menu/menu.routes.js';
 const app = express();
 
 const API_PREFIX = '/api/v1';
+const publicDir = path.resolve(import.meta.dirname, '../public');
 
 app.set('trust proxy', 1);
 
@@ -18,6 +20,7 @@ app.use(express.urlencoded({ extended: true }));
 
 app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 app.use(`${API_PREFIX}/menu`, menuRoutes);
+app.use(express.static(publicDir));
 
 app.use(notFoundMiddleware);
 app.use(errorMiddleware);

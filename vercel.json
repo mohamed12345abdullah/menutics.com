@@ -2,7 +2,7 @@
   "version": 2,
   "functions": {
     "api/index.js": {
-      "includeFiles": "{src/**,node_modules/swagger-ui-dist/**}"
+      "includeFiles": "{src/**,public/**,node_modules/swagger-ui-dist/**}"
     }
   },
   "rewrites": [
