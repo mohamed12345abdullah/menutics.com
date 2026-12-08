@@ -2,15 +2,16 @@
 
 ## 1. Project Overview
 
-The **Restaurant Menu Management System** is a Node.js and Express.js backend API backed by MongoDB and Mongoose. It uses JavaScript ES Modules (`import`/`export`), Swagger/OpenAPI (`swagger-jsdoc` + `swagger-ui-express`), and a Modular Layered Architecture (`routes` -> `validation` -> `controller` -> `service` -> `model`).
+The **Restaurant Menu Management System** is a Node.js and Express.js backend API backed by MongoDB and Mongoose. It uses JavaScript ES Modules (`import`/`export`), Swagger/OpenAPI (`swagger-jsdoc` + `swagger-ui-express`), and a Modular Layered Architecture (`routes` -> `validation` -> `controller` -> `service` -> `model`), prepared for both local execution (`src/server.js`) and Vercel Serverless Functions (`api/index.js`).
 
 ---
 
 ## 2. Current Development Phase
 
-**Phase 2 — Menu CRUD Module Implemented & Verified**
+**Phase 3 — Vercel Serverless Deployment Configuration Complete (Local Verification Passed)**
 
-- The Menu Mongoose model, request/query validation, service layer (CRUD, pagination, filtering, search, sorting), controllers, routes, and OpenAPI/Swagger documentation are implemented and verified against the configured MongoDB database.
+- Added Vercel configuration (`vercel.json`), serverless entry point (`api/index.js`), serverless-safe Mongoose connection caching (`src/config/database.js`), environment-driven CORS (`src/middlewares/cors.middleware.js`), and production-ready relative Swagger server URL (`src/config/swagger.js`).
+- Verified locally via `api/index.js` and `npm run dev`. Actual cloud deployment to Vercel must be executed via Vercel CLI or Dashboard with production environment variables.
 
 ---
 
@@ -29,36 +30,47 @@ The **Restaurant Menu Management System** is a Node.js and Express.js backend AP
 - [x] Configure Express application (`src/app.js`) with JSON/URL-encoded parsing, `/api/v1/menu` route prefix, 404 handler, and global error middleware.
 - [x] Install `swagger-ui-express`, `swagger-jsdoc`, and `dotenv`.
 - [x] Create OpenAPI 3.0.3 configuration (`src/config/swagger.js`) and mount Swagger UI at `/api-docs` in `src/app.js`.
-- [x] Update MongoDB connection handling (`src/config/database.js`) with `process.env.MONGO_URI`, connection/disconnection/error event listeners, and `disconnectDatabase()`.
-- [x] Update server entry point (`src/server.js`) to load environment variables via `dotenv/config`, connect to MongoDB before `app.listen`, and handle `SIGINT`/`SIGTERM` graceful shutdown.
-- [x] Establish documentation system under `docs/` (`PROJECT_PROGRESS.md`, `API_DOCUMENTATION.md`, `ARCHITECTURE.md`) and update `README.md`.
+- [x] Update MongoDB connection handling (`src/config/database.js`) and server entry point (`src/server.js`) with graceful shutdown.
+- [x] Establish documentation system under `docs/` and update `README.md`.
 
 ### Phase 2 — Menu CRUD Implementation
-- [x] Implement `Menu` Mongoose schema and model (`src/modules/menu/menu.model.js`) with `name`, `description`, `price`, `category`, `imageUrl`, `isAvailable`, timestamps, and index `{ category: 1, isAvailable: 1 }`.
-- [x] Create reusable `AppError` helper (`src/utils/app-error.js`) and update `src/middlewares/error.middleware.js` to return structured `errors` arrays and handle malformed JSON, Mongoose `ValidationError`, and `CastError`.
-- [x] Implement strict validation middlewares (`src/modules/menu/menu.validation.js`) for create, partial update, ObjectId parameter, and list query parameters (`page`, `limit`, `category`, `isAvailable`, `search`, `sortBy`, `sortOrder`).
+- [x] Implement `Menu` Mongoose schema and model (`src/modules/menu/menu.model.js`).
+- [x] Create `AppError` helper (`src/utils/app-error.js`) and update `src/middlewares/error.middleware.js`.
+- [x] Implement strict validation middlewares (`src/modules/menu/menu.validation.js`).
 - [x] Implement Menu CRUD service operations, pagination, filtering, search, and sorting (`src/modules/menu/menu.service.js`).
-- [x] Implement thin Menu controllers (`src/modules/menu/menu.controller.js`) and mount all five routes with `asyncHandler` (`src/modules/menu/menu.routes.js`).
-- [x] Add reusable OpenAPI schemas (`MenuItem`, `CreateMenuItem`, `UpdateMenuItem`, `MenuItemResponse`, `MenuListResponse`, `PaginationMeta`, `ValidationErrorItem`, `ErrorResponse`) in `src/config/swagger.js` and full `@openapi` annotations for all five endpoints in `src/modules/menu/menu.routes.js`.
-- [x] Verify all five CRUD operations, Swagger UI spec/paths, and edge cases against the live server and configured MongoDB database.
+- [x] Implement Menu controllers (`src/modules/menu/menu.controller.js`) and routes (`src/modules/menu/menu.routes.js`).
+- [x] Document all five endpoints and reusable schemas in OpenAPI/Swagger and verify against MongoDB.
+
+### Phase 3 — Vercel Serverless Configuration
+- [x] Update `src/config/database.js` to cache `conn` and `promise` on `globalThis.__mongooseCache` for serverless connection reuse and avoid logging credentials.
+- [x] Create environment-driven CORS middleware (`src/middlewares/cors.middleware.js`) and register it + `app.set('trust proxy', 1)` in `src/app.js`.
+- [x] Update `src/config/swagger.js` to use `/api/v1` (or `API_BASE_URL`) in production/Vercel instead of `localhost`.
+- [x] Create Vercel serverless entry point (`api/index.js`) without calling `app.listen()`.
+- [x] Create `vercel.json` routing `/(.*)` to `/api/index.js` and including `src/**` and `node_modules/swagger-ui-dist/**`.
+- [x] Update `.env.example` (`CORS_ORIGINS`) and `.gitignore` (`.vercel/`).
+- [x] Verify `vercel.json` validity, `api/index.js` serverless invocation, cached MongoDB connection reuse, production CORS allow/block/same-origin rules, Swagger UI, Menu CRUD round-trip, and `npm run dev`.
+- [x] Update `README.md` and `docs/` with Vercel deployment instructions and architecture.
 
 ---
 
 ## 5. Files Created
 
+- `api/index.js`
+- `vercel.json`
 - `src/app.js`
 - `src/server.js`
 - `src/config/database.js`
 - `src/config/swagger.js`
+- `src/middlewares/cors.middleware.js`
+- `src/middlewares/error.middleware.js`
+- `src/middlewares/not-found.middleware.js`
 - `src/modules/menu/menu.model.js`
 - `src/modules/menu/menu.controller.js`
 - `src/modules/menu/menu.service.js`
 - `src/modules/menu/menu.routes.js`
 - `src/modules/menu/menu.validation.js`
-- `src/middlewares/error.middleware.js`
-- `src/middlewares/not-found.middleware.js`
-- `src/utils/async-handler.js`
 - `src/utils/app-error.js`
+- `src/utils/async-handler.js`
 - `.env.example`
 - `.gitignore`
 - `README.md`
@@ -68,54 +80,50 @@ The **Restaurant Menu Management System** is a Node.js and Express.js backend AP
 
 ---
 
-## 6. Files Modified (Latest Feature)
+## 6. Files Modified (Latest Feature — Vercel Deployment Prep)
 
-- `src/utils/app-error.js` — Created `AppError` class with `statusCode` and `errors`.
-- `src/middlewares/error.middleware.js` — Added support for `err.errors` arrays, `entity.parse.failed`, `ValidationError`, and `CastError`.
-- `src/modules/menu/menu.model.js` — Implemented `Menu` schema (`name`, `description`, `price`, `category`, `imageUrl`, `isAvailable`, `timestamps`, `versionKey: false`).
-- `src/modules/menu/menu.validation.js` — Implemented `validateCreateMenuItem`, `validateUpdateMenuItem`, `validateMenuItemId`, and `validateMenuListQuery`.
-- `src/modules/menu/menu.service.js` — Implemented `createMenuItem`, `getAllMenuItems`, `getMenuItemById`, `updateMenuItem`, and `deleteMenuItem`.
-- `src/modules/menu/menu.controller.js` — Implemented HTTP handlers for all five CRUD operations.
-- `src/modules/menu/menu.routes.js` — Mounted all five CRUD routes with `asyncHandler` and complete `@openapi` annotations.
-- `src/config/swagger.js` — Updated reusable OpenAPI 3.0.3 schemas for Menu CRUD and error responses.
-
----
-
-## 7. Implemented Features
-
-- **Menu Item Creation (`POST /api/v1/menu`):** Validates required/optional fields, rejects unknown fields, defaults `isAvailable` to `true`, persists in MongoDB, and returns `201`.
-- **Menu Item Listing (`GET /api/v1/menu`):** Supports pagination (`page`, `limit` max `100`), filtering (`category` case-insensitive, `isAvailable`), case-insensitive search (`search` across `name` and `description`), sorting (`sortBy` allowlist, `sortOrder` `asc`/`desc`), and pagination metadata (`currentPage`, `totalPages`, `totalItems`, `limit`).
-- **Get Menu Item By ID (`GET /api/v1/menu/:id`):** Strict 24-char hex ObjectId validation (`400`), returns document (`200`), or `404` when not found.
-- **Partial Update (`PATCH /api/v1/menu/:id`):** Validates ObjectId and body, rejects empty bodies, timestamps (`createdAt`/`updatedAt`), and unknown fields, preserves omitted fields, and returns the updated item (`200`) or `404`.
-- **Delete Menu Item (`DELETE /api/v1/menu/:id`):** Validates ObjectId, deletes from MongoDB, and returns `200` with deleted item or `404` if not found.
-- **Swagger UI Documentation:** All five endpoints and schemas served at `/api-docs`.
+- `src/config/database.js` — Added `globalThis.__mongooseCache` connection/promise reuse and safe logging (database name only).
+- `src/middlewares/cors.middleware.js` — Created configurable CORS middleware (`CORS_ORIGINS`, same-origin support, strict production checking).
+- `src/app.js` — Enabled `trust proxy` and registered `corsMiddleware`.
+- `src/config/swagger.js` — Configured production/Vercel server URL (`/api/v1` or `API_BASE_URL`) instead of `localhost`.
+- `api/index.js` — Created Vercel serverless function handler.
+- `vercel.json` — Created Vercel v2 rewrite and `includeFiles` configuration.
+- `.env.example` — Added `CORS_ORIGINS=http://localhost:3000`.
+- `.gitignore` — Added `.vercel/`.
 
 ---
 
-## 8. Verification & Test Results
+## 7. Verification & Test Results
 
-Executed against the live Express server (`http://localhost:5000`) connected to the configured MongoDB database:
-- **Syntax Check:** `node --check` passed on all `.js` files under `src/`.
-- **Swagger UI & OpenAPI Spec:** `GET /api-docs/` (`200`) and `GET /api-docs/swagger-ui-init.js` (`200`) confirmed all five paths (`/menu`, `/menu/{id}`) and schemas (`MenuItem`, `CreateMenuItem`, `UpdateMenuItem`, `MenuListResponse`, `ErrorResponse`).
-- **CRUD Happy Paths:** Verified `POST /api/v1/menu` (`201`), `GET /api/v1/menu` (`200` + pagination), `GET /api/v1/menu/:id` (`200`), `PATCH /api/v1/menu/:id` (`200` partial update preserving omitted fields), and `DELETE /api/v1/menu/:id` (`200`, followed by `404` on re-fetch).
-- **Edge Cases Verified:** Missing required fields (`400`), negative price (`400`), string price (`400`), invalid `imageUrl` (`400`), invalid ObjectId (`400`), non-existing ObjectId on GET/PATCH/DELETE (`404`), empty PATCH body (`400`), manual `createdAt` or unknown field in PATCH (`400`), invalid `page`/`limit`/`sortBy`/`sortOrder`/`isAvailable` (`400`), filtering by `category` and `isAvailable`, searching by `name` and `description`, and ascending `price` sorting.
+Verified locally after final code changes:
+- `vercel.json` parsed cleanly as valid JSON (`version: 2`).
+- `node --check` passed on `api/index.js` and all files in `src/`.
+- `http.createServer(handler)` invoking `api/index.js`:
+  - Confirmed `app.listen()` was never called.
+  - Confirmed `globalThis.__mongooseCache.conn` was reused identically across consecutive requests.
+  - Confirmed `GET /api-docs/` (`200`), Menu `POST -> PATCH -> DELETE` round-trip (`201`, `200`, `200`), and production CORS (`OPTIONS` allowed origin -> `204`, disallowed origin -> `403`, same-origin -> allowed).
+- Verified `swaggerSpec.servers[0].url === '/api/v1'` when `NODE_ENV=production`.
+- Verified `npm run dev` (`nodemon src/server.js`) serves `GET /api/v1/menu` (`200`) and `GET /api-docs/` (`200`).
 
 ---
 
-## 9. Pending Tasks & Features
+## 8. Pending Tasks & Features
 
+- [ ] Deploy project to Vercel (`vercel --prod` or Git integration) and configure `NODE_ENV=production`, `MONGO_URI`, and `CORS_ORIGINS` in Vercel Project Settings.
+- [ ] Verify live production URLs (`https://<your-vercel-domain>/api/v1/menu` and `https://<your-vercel-domain>/api-docs`) after deployment.
 - [ ] Decide whether to remove the legacy root `index.js` scratch file.
-- [ ] Add automated test suite (e.g., unit/integration test runner) if desired in future phases.
 
 ---
 
-## 10. Known Issues
+## 9. Known Issues & Limitations
 
-- **Legacy Root File:** `index.js` from initial setup still exists at the repository root and is unused by `package.json`.
+- **Cloud Deployment Not Yet Executed Locally:** Actual deployment to Vercel infrastructure and MongoDB Atlas IP allowlisting from Vercel edge/serverless IPs cannot be verified until deployed to Vercel.
+- **Legacy Root File:** `index.js` from initial setup still exists at the repository root and is unused by `package.json` and `vercel.json`.
 
 ---
 
-## 11. Next Development Steps
+## 10. Next Development Steps
 
-1. Keep Swagger UI (`http://localhost:5000/api-docs`) available for frontend integration and manual testing.
-2. Wait for the next feature specification before adding new modules or endpoints.
+1. Configure `NODE_ENV=production` and `MONGO_URI` in Vercel Project Settings and deploy.
+2. Verify Swagger UI (`https://<your-vercel-domain>/api-docs`) and Menu CRUD routes in production.
+3. Set `CORS_ORIGINS` in Vercel once the frontend production domain is finalized.

@@ -1,11 +1,16 @@
 import mongoose from 'mongoose';
 
-let hasConnected = false;
-let isShuttingDown = false;
-let listenersRegistered = false;
+const globalCache = globalThis.__mongooseCache ?? {
+  conn: null,
+  promise: null,
+  listenersRegistered: false,
+  isShuttingDown: false,
+};
+
+globalThis.__mongooseCache = globalCache;
 
 const registerConnectionListeners = () => {
-  if (listenersRegistered) {
+  if (globalCache.listenersRegistered) {
     return;
   }
 
@@ -14,20 +19,24 @@ const registerConnectionListeners = () => {
   });
 
   mongoose.connection.on('disconnected', () => {
-    if (hasConnected && !isShuttingDown) {
+    const wasConnected = Boolean(globalCache.conn);
+    globalCache.conn = null;
+    if (wasConnected && !globalCache.isShuttingDown) {
       console.error('MongoDB disconnected unexpectedly.');
     }
   });
 
   mongoose.connection.on('reconnected', () => {
+    globalCache.conn = mongoose.connection;
     console.log('MongoDB reconnected successfully.');
   });
 
-  listenersRegistered = true;
+  globalCache.listenersRegistered = true;
 };
 
 /**
- * Establishes a connection to MongoDB using process.env.MONGO_URI.
+ * Establishes or reuses a cached MongoDB connection using process.env.MONGO_URI.
+ * Safe for both long-running local servers and serverless invocations.
  */
 export const connectDatabase = async () => {
   const mongoUri = process.env.MONGO_URI;
@@ -36,32 +45,44 @@ export const connectDatabase = async () => {
     throw new Error('MONGO_URI is not defined in environment variables');
   }
 
-  hasConnected = false;
-  isShuttingDown = false;
+  if (globalCache.conn && mongoose.connection.readyState === 1) {
+    return globalCache.conn;
+  }
+
+  globalCache.isShuttingDown = false;
   registerConnectionListeners();
 
-  const connection = await mongoose.connect(mongoUri, {
-    serverSelectionTimeoutMS: 5000,
-  });
+  if (!globalCache.promise) {
+    globalCache.promise = mongoose
+      .connect(mongoUri, {
+        serverSelectionTimeoutMS: 5000,
+      })
+      .then((mongooseInstance) => {
+        console.log(
+          `MongoDB connected successfully (database: ${mongooseInstance.connection.name})`
+        );
+        return mongooseInstance;
+      })
+      .catch((error) => {
+        globalCache.promise = null;
+        throw error;
+      });
+  }
 
-  hasConnected = true;
-
-  console.log(
-    `MongoDB connected successfully: ${connection.connection.host}/${connection.connection.name}`
-  );
-
-  return connection;
+  globalCache.conn = await globalCache.promise;
+  return globalCache.conn;
 };
 
 /**
  * Closes the active MongoDB connection gracefully.
  */
 export const disconnectDatabase = async () => {
-  isShuttingDown = true;
+  globalCache.isShuttingDown = true;
 
   if (mongoose.connection.readyState !== 0) {
     await mongoose.connection.close();
-    hasConnected = false;
+    globalCache.conn = null;
+    globalCache.promise = null;
     console.log('MongoDB connection closed gracefully.');
   }
 };

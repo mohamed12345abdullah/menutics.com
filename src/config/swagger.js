@@ -1,9 +1,24 @@
 import path from 'node:path';
 import swaggerJsdoc from 'swagger-jsdoc';
 
-const serverUrl = process.env.PORT
-  ? `http://localhost:${process.env.PORT}/api/v1`
-  : '/api/v1';
+const isProduction =
+  process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+
+const servers = isProduction
+  ? [
+      {
+        url: process.env.API_BASE_URL || '/api/v1',
+        description: 'Production API v1 Server',
+      },
+    ]
+  : [
+      {
+        url: process.env.PORT
+          ? `http://localhost:${process.env.PORT}/api/v1`
+          : '/api/v1',
+        description: 'Development API v1 Server',
+      },
+    ];
 
 const routesGlob = path
   .resolve(import.meta.dirname, '../modules/**/*.routes.js')
@@ -18,12 +33,7 @@ const swaggerOptions = {
       description:
         'RESTful backend API for managing restaurant menus using Express.js, MongoDB, and Mongoose.',
     },
-    servers: [
-      {
-        url: serverUrl,
-        description: 'API v1 Server',
-      },
-    ],
+    servers,
     tags: [
       {
         name: 'Menu',

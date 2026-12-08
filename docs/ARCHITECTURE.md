@@ -5,12 +5,13 @@
 | Component | Technology / Version | Notes |
 | :--- | :--- | :--- |
 | **Runtime** | Node.js `v22.20.0` | Uses ES Modules (`"type": "module"`) |
-| **Web Framework** | Express.js `^5.3.0` | JSON & URL-encoded body parsing, modular routers |
+| **Web Framework** | Express.js `^5.3.0` | JSON & URL-encoded body parsing, modular routers, `trust proxy` enabled |
 | **Database** | MongoDB | Connected via `process.env.MONGO_URI` |
-| **ODM** | Mongoose `^9.13.3` | Schema, model, and connection lifecycle management |
+| **ODM** | Mongoose `^9.13.3` | Schema, model, and cached serverless connection reuse |
 | **API Docs** | `swagger-jsdoc` `^6.3.0`, `swagger-ui-express` `^5.0.1` | OpenAPI `3.0.3` spec & interactive UI at `/api-docs` |
-| **Environment** | `dotenv` `^18.0.10` | Loads `.env` at startup via `import 'dotenv/config'` |
-| **Dev Runner** | Nodemon `^3.1.14` | Auto-restarts `src/server.js` during development |
+| **Environment** | `dotenv` `^18.0.10` | Loads `.env` locally via `import 'dotenv/config'` |
+| **Dev Runner** | Nodemon `^3.1.14` | Auto-restarts `src/server.js` during local development |
+| **Deployment** | Vercel Serverless Functions | `vercel.json` + `api/index.js` |
 
 ---
 
@@ -24,6 +25,8 @@
 
 ```text
 menutics.com/
+├── api/
+│   └── index.js             # Vercel serverless function entry point (no app.listen)
 ├── docs/
 │   ├── API_DOCUMENTATION.md
 │   ├── ARCHITECTURE.md
@@ -33,6 +36,7 @@ menutics.com/
 │   │   ├── database.js
 │   │   └── swagger.js
 │   ├── middlewares/
+│   │   ├── cors.middleware.js
 │   │   ├── error.middleware.js
 │   │   └── not-found.middleware.js
 │   ├── modules/
@@ -46,120 +50,91 @@ menutics.com/
 │   │   ├── app-error.js
 │   │   └── async-handler.js
 │   ├── app.js
-│   └── server.js
+│   └── server.js            # Local HTTP server entry point (uses app.listen)
 ├── .env
 ├── .env.example
 ├── .gitignore
-├── index.js                 # Legacy scratch entry file (unused by npm scripts)
+├── index.js                 # Legacy scratch entry file (unused)
 ├── package.json
 ├── package-lock.json
-└── README.md
+├── README.md
+└── vercel.json
 ```
 
 ---
 
 ## 4. Folder & File Responsibilities
 
+### Root & Serverless Deployment Files
+- **`vercel.json`**: Configures Vercel v2 routing (`/(.*)` -> `/api/index.js`) and `functions["api/index.js"].includeFiles` (`{src/**,node_modules/swagger-ui-dist/**}`) so Swagger UI assets and route JSDoc files are packaged in serverless deployments.
+- **`api/index.js`**: Vercel Serverless Function handler (`export default async function handler(req, res)`). Ensures `await connectDatabase()` succeeds using the cached connection, then delegates `(req, res)` to `app(req, res)` and awaits `res` `finish`/`close` events without calling `app.listen()`.
+
 ### `src/` Root Files
-- **`src/app.js`**: Creates and exports the configured `express()` application. Registers `express.json()`, `express.urlencoded({ extended: true })`, mounts Swagger UI at `/api-docs` (`swaggerUi.serve`, `swaggerUi.setup(swaggerSpec)`), mounts feature routes under `API_PREFIX = '/api/v1'`, and attaches `notFoundMiddleware` followed by `errorMiddleware`.
-- **`src/server.js`**: Application entry point. Imports `'dotenv/config'` first so environment variables are available before app modules load. Validates `PORT`, awaits `connectDatabase()`, starts `app.listen(port)` only after MongoDB connects, and handles HTTP errors plus `SIGINT` / `SIGTERM` graceful shutdown.
+- **`src/app.js`**: Creates and exports the configured `express()` application. Enables `trust proxy`, registers `corsMiddleware`, `express.json()`, `express.urlencoded({ extended: true })`, mounts Swagger UI at `/api-docs`, mounts `/api/v1/menu`, and attaches `notFoundMiddleware` and `errorMiddleware`.
+- **`src/server.js`**: Local development/standalone server entry point. Imports `'dotenv/config'` first, validates `PORT`, awaits `connectDatabase()`, starts `app.listen(port)`, and handles `SIGINT`/`SIGTERM` graceful shutdown.
 
 ### `src/config/`
-- **`src/config/database.js`**: Exports `connectDatabase()` and `disconnectDatabase()`. Reads `process.env.MONGO_URI`, registers `error`, `disconnected`, and `reconnected` listeners on `mongoose.connection`, connects with `serverSelectionTimeoutMS: 5000`, logs connection status, and closes the connection cleanly during shutdown.
-- **`src/config/swagger.js`**: Builds and exports `swaggerSpec` using `swagger-jsdoc` (OpenAPI `3.0.3`), configures metadata (`Restaurant Menu Management System API`, `1.0.0`), derives the `/api/v1` server URL from `process.env.PORT`, defines reusable schemas (`MenuItem`, `CreateMenuItem`, `UpdateMenuItem`, `PaginationMeta`, `MenuItemResponse`, `MenuListResponse`, `ValidationErrorItem`, `ErrorResponse`), and scans `src/modules/**/*.routes.js`.
+- **`src/config/database.js`**: Exports `connectDatabase()` and `disconnectDatabase()`. Uses `globalThis.__mongooseCache` (`conn`, `promise`) so warm serverless invocations reuse the existing Mongoose connection and concurrent cold-start requests share one connection promise. Reads `process.env.MONGO_URI` and never logs credentials.
+- **`src/config/swagger.js`**: Builds `swaggerSpec` using `swagger-jsdoc` (OpenAPI `3.0.3`). Uses `/api/v1` (or `API_BASE_URL`) in production/Vercel and `http://localhost:<PORT>/api/v1` in development. Defines reusable schemas (`MenuItem`, `CreateMenuItem`, `UpdateMenuItem`, `PaginationMeta`, `MenuItemResponse`, `MenuListResponse`, `ValidationErrorItem`, `ErrorResponse`).
 
 ### `src/modules/menu/`
 - **`menu.model.js`**: Defines `menuSchema` (`name`, `description`, `price`, `category`, `imageUrl`, `isAvailable`, `timestamps: true`, `versionKey: false`), a `{ category: 1, isAvailable: 1 }` index, and exports `Menu`.
-- **`menu.validation.js`**: Exports `validateCreateMenuItem`, `validateUpdateMenuItem`, `validateMenuItemId`, and `validateMenuListQuery`. Enforces field rules, rejects unknown or timestamp fields, validates 24-char hex ObjectIds, and stores sanitized inputs on `req.validatedBody` / `req.validatedQuery`.
-- **`menu.service.js`**: Exports `createMenuItem`, `getAllMenuItems`, `getMenuItemById`, `updateMenuItem`, and `deleteMenuItem`. Handles all Mongoose queries, pagination, category/availability filtering, regex-escaped search, sorting, and `404` `AppError` throws.
-- **`menu.controller.js`**: Thin HTTP handlers (`createMenuItem`, `getAllMenuItems`, `getMenuItemById`, `updateMenuItem`, `deleteMenuItem`) that pass validated data to `menuService` and format JSON responses.
+- **`menu.validation.js`**: Exports `validateCreateMenuItem`, `validateUpdateMenuItem`, `validateMenuItemId`, and `validateMenuListQuery`. Enforces field rules, rejects unknown or timestamp fields, validates 24-char hex ObjectIds, and writes sanitized data to `req.validatedBody` / `req.validatedQuery`.
+- **`menu.service.js`**: Exports `createMenuItem`, `getAllMenuItems`, `getMenuItemById`, `updateMenuItem`, and `deleteMenuItem`.
+- **`menu.controller.js`**: Thin HTTP handlers delegating to `menuService` and formatting JSON responses.
 - **`menu.routes.js`**: Registers the five CRUD routes (`POST /`, `GET /`, `GET /:id`, `PATCH /:id`, `DELETE /:id`) with validation middlewares, `asyncHandler`, and `@openapi` JSDoc annotations.
 
 ### `src/middlewares/`
-- **`not-found.middleware.js`**: Exports `notFoundMiddleware(req, _res, next)`. Creates an `Error` with `statusCode = 404` for unmatched routes and forwards it to `next(error)`.
-- **`error.middleware.js`**: Exports `errorMiddleware(err, _req, res, _next)`. Resolves integer `statusCode` (default `500`), handles malformed JSON (`entity.parse.failed`), Mongoose `ValidationError` and `CastError`, includes `errors` arrays when present, includes `stack` only when `NODE_ENV !== 'production'`, and masks `5xx` messages in production.
+- **`cors.middleware.js`**: Environment-driven CORS middleware. Allows requests without `Origin`, allows same-origin requests (such as Swagger UI), checks `CORS_ORIGINS` (comma-separated) in production, and rejects unauthorized origins with `403`.
+- **`not-found.middleware.js`**: Forwards unmatched routes as `404` errors to `errorMiddleware`.
+- **`error.middleware.js`**: Formats JSON errors (`{ success: false, message, errors? }`), handles malformed JSON (`entity.parse.failed`), Mongoose `ValidationError` and `CastError`, and masks `5xx` details and `stack` when `NODE_ENV === 'production'`.
 
 ### `src/utils/`
-- **`async-handler.js`**: Exports `asyncHandler(fn)`, wrapping async route/controller functions with `Promise.resolve(fn(req, res, next)).catch(next)`.
-- **`app-error.js`**: Exports `AppError(message, statusCode, errors)` for operational HTTP errors (`400`, `404`, etc.).
+- **`async-handler.js`**: Wraps async handlers and forwards rejections to `next`.
+- **`app-error.js`**: `AppError(message, statusCode, errors)` for operational HTTP errors.
 
 ---
 
 ## 5. Environment Variables
 
-Required variables (defined in `.env.example`, configured locally in `.env` which is excluded by `.gitignore`):
-
-| Variable | Purpose |
-| :--- | :--- |
-| `NODE_ENV` | Runtime mode (`development` or `production`) |
-| `PORT` | Port for the HTTP server and Swagger server URL |
-| `MONGO_URI` | MongoDB connection string read by `src/config/database.js` |
-
----
-
-## 6. Modular Layered Architecture
-
-Each domain feature lives in its own folder under `src/modules/<feature>/` and enforces strict separation of concerns:
-
-- **Routes (`*.routes.js`)**: Map HTTP methods and paths to validation middlewares and `asyncHandler`-wrapped controllers, and carry `@openapi` Swagger annotations. Contain no business logic.
-- **Validation (`*.validation.js`)**: Validate request bodies, path params, and query strings before controllers execute, writing sanitized values to `req.validatedBody` / `req.validatedQuery`.
-- **Controllers (`*.controller.js`)**: Handle HTTP request/response formatting, status codes, and delegation to services. Contain no database queries or business logic.
-- **Services (`*.service.js`)**: Contain business logic and execute all Mongoose database operations.
-- **Models (`*.model.js`)**: Define Mongoose schemas, indexes, and model registrations.
+| Variable | Required | Environment | Purpose |
+| :--- | :--- | :--- | :--- |
+| `NODE_ENV` | Yes | Local & Vercel (`production`) | Controls error detail masking, CORS strictness, and Swagger server URL |
+| `MONGO_URI` | Yes | Local & Vercel | MongoDB connection string read by `src/config/database.js` |
+| `PORT` | Local only | Local (`5000`) | Port for `src/server.js` and local Swagger URL (not required on Vercel) |
+| `CORS_ORIGINS` | Recommended | Local & Vercel | Comma-separated allowed frontend origins (e.g., `https://app.example.com`) |
+| `API_BASE_URL` | Optional | Vercel | Optional override for Swagger server URL (defaults to `/api/v1` in production) |
 
 ---
 
-## 7. Application Startup, Database Connection & Shutdown Flow
+## 6. Deployment & Execution Flows
 
-```mermaid
-sequenceDiagram
-    participant CLI as npm start / npm run dev
-    participant Server as src/server.js
-    participant Env as dotenv/config (.env)
-    participant DB as src/config/database.js
-    participant Mongo as MongoDB
-    participant App as src/app.js
+### Local Startup Flow (`src/server.js`)
+1. `import 'dotenv/config'` loads `.env`.
+2. `PORT` is validated; `await connectDatabase()` connects to MongoDB before `app.listen(port)` starts.
+3. `SIGINT` / `SIGTERM` closes the HTTP server and calls `disconnectDatabase()`.
 
-    CLI->>Server: Execute entry point
-    Server->>Env: Load .env before module evaluation
-    Server->>Server: Read PORT
-    alt PORT missing
-        Server-->>CLI: Log error & process.exit(1)
-    end
-    Server->>DB: await connectDatabase()
-    alt MONGO_URI missing or connection fails
-        DB-->>Server: Throw Error
-        Server-->>CLI: Log error & process.exit(1) (HTTP server never starts)
-    else Connected
-        DB->>Mongo: mongoose.connect(process.env.MONGO_URI)
-        Mongo-->>DB: Connection established
-        DB-->>Server: Return connection & log host/db
-        Server->>App: app.listen(port)
-        Note over Server,App: Swagger UI ready at /api-docs
-    end
-    CLI->>Server: SIGINT / SIGTERM
-    Server->>App: server.close()
-    Server->>DB: await disconnectDatabase()
-    DB->>Mongo: mongoose.connection.close()
-    Server-->>CLI: process.exit(0)
-```
+### Vercel Serverless Flow (`api/index.js`)
+1. Incoming HTTP request hits Vercel rewrite (`/(.*)` -> `/api/index.js`).
+2. `handler(req, res)` calls `await connectDatabase()`, returning the cached `globalThis.__mongooseCache.conn` on warm invocations or opening a single shared connection on cold start.
+3. `handler(req, res)` delegates `(req, res)` to `app(req, res)` and waits for `res` `finish`/`close` before resolving.
+4. Production API URL: `https://<your-vercel-domain>/api/v1`
+5. Production Swagger UI URL: `https://<your-vercel-domain>/api-docs`
 
 ---
 
-## 8. HTTP Request Lifecycle & Error Handling Flow
+## 7. HTTP Request Lifecycle & Error Handling Flow
 
-1. Incoming HTTP requests enter `app` in `src/app.js`.
-2. `express.json()` and `express.urlencoded({ extended: true })` parse request payloads (invalid JSON triggers a `400` response in `errorMiddleware`).
-3. Requests to `/api-docs` are served by `swagger-ui-express` using `swaggerSpec` from `src/config/swagger.js`.
-4. Requests matching `/api/v1/menu` enter `src/modules/menu/menu.routes.js`.
-5. For each route, validation middleware (`validateCreateMenuItem`, `validateMenuListQuery`, `validateMenuItemId`, `validateUpdateMenuItem`) validates and sanitizes inputs before `asyncHandler(controller)` runs.
-6. The controller delegates to `menu.service.js`, which queries or mutates MongoDB via the `Menu` model and returns formatted results (or throws `AppError(404)` when an item is not found).
-7. **Unhandled Routes:** Requests matching no route reach `notFoundMiddleware`, which forwards a `404` error to `next(error)`.
-8. **Thrown / Rejected Errors:** Any error passed to `next(err)` is formatted by `errorMiddleware` with `{ success: false, message, errors? }` (plus `stack` in non-production).
+1. Incoming HTTP requests enter `app` in `src/app.js` (`trust proxy` resolves `https` protocol on Vercel).
+2. `corsMiddleware` validates `Origin` against same-origin, `CORS_ORIGINS`, or local dev rules and handles `OPTIONS` preflight (`204`).
+3. `express.json()` and `express.urlencoded({ extended: true })` parse payloads.
+4. `/api-docs` serves Swagger UI (`swagger-ui-express`) using `swaggerSpec`.
+5. `/api/v1/menu` enters `menu.routes.js` -> validation middleware -> `asyncHandler(controller)` -> `menu.service.js` -> `Menu` model.
+6. Unmatched routes reach `notFoundMiddleware` (`404`); any thrown/forwarded error is formatted by `errorMiddleware`.
 
 ---
 
-## 9. Modules Overview
+## 8. Modules Overview
 
 - **Implemented Modules:**
   - `menu` (`src/modules/menu/`) — Complete Menu CRUD operations (`POST /`, `GET /`, `GET /:id`, `PATCH /:id`, `DELETE /:id`) mounted at `/api/v1/menu` with validation, pagination, filtering, search, sorting, and Swagger documentation.

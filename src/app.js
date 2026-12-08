@@ -1,14 +1,18 @@
 import express from 'express';
 import swaggerUi from 'swagger-ui-express';
 import { swaggerSpec } from './config/swagger.js';
-import menuRoutes from './modules/menu/menu.routes.js';
-import { notFoundMiddleware } from './middlewares/not-found.middleware.js';
+import { corsMiddleware } from './middlewares/cors.middleware.js';
 import { errorMiddleware } from './middlewares/error.middleware.js';
+import { notFoundMiddleware } from './middlewares/not-found.middleware.js';
+import menuRoutes from './modules/menu/menu.routes.js';
 
 const app = express();
 
 const API_PREFIX = '/api/v1';
 
+app.set('trust proxy', 1);
+
+app.use(corsMiddleware);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
